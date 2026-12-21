@@ -61,3 +61,12 @@ def test_parse_address() -> None:
         except ValueError:
             continue
         raise AssertionError(f"accepted invalid address {bad!r}")
+
+
+def test_status_shows_a_quiet_note_name() -> None:
+    session = PulseSession("host", client_id="host")
+    session.note_name = "letter.md"
+    rendered = status_renderable(session, invite="pulse join 192.168.1.24:4747")
+    assert rendered.plain.startswith(
+        "note  letter.md   ·   share  pulse join 192.168.1.24:4747"
+    )

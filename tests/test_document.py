@@ -99,3 +99,13 @@ def test_invalid_inserts_are_rejected() -> None:
         pass
     else:
         raise AssertionError("unknown anchor was accepted")
+
+
+def test_from_text_seeds_a_document_that_round_trips() -> None:
+    seeded = Document.from_text("hello\nworld")
+    assert seeded.text() == "hello\nworld"
+    rebuilt = Document.from_snapshot(seeded.snapshot())
+    assert rebuilt.text() == "hello\nworld"
+    # Seeded nodes leave room for new edits after any position.
+    rebuilt.apply_insert(rebuilt.next_id("guest"), rebuilt.anchor_at(5), "!")
+    assert rebuilt.text() == "hello!\nworld"

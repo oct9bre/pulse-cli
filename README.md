@@ -51,6 +51,28 @@ and I think I mean▌ it
 
 (Each `▌` is a live cursor: yours in cyan, theirs in another colour.)
 
+## Open a note
+
+A room can open straight onto one Markdown file:
+
+```sh
+pulse host --note ~/Writing/Dear Old Friend.md
+```
+
+The host reads the note to seed the page, and both writers see its name
+quietly in the status line:
+
+```text
+note  Dear Old Friend.md   ·   share  pulse join 192.168.1.24:4747   ·   you  hans
+```
+
+The guest never receives the path and has no filesystem access. When the host
+quits, the converged page is written back to that same file atomically: a
+temporary file in the same directory is flushed and renamed over the note, so
+a crash or a full disk leaves the previous version intact. If nothing changed,
+the file is not touched. The note can also be a file that does not exist yet;
+it is created on exit only if someone wrote something.
+
 ## Run it on the same network
 
 Install Pulse on both machines (see [Install](#install)).
@@ -84,7 +106,7 @@ Options:
 
 | Command | Options |
 | --- | --- |
-| `pulse host` | `--port/-p PORT` (default `4747`), `--bind ADDRESS` (default `0.0.0.0`), `--name/-n NAME` |
+| `pulse host` | `--port/-p PORT` (default `4747`), `--bind ADDRESS` (default `0.0.0.0`), `--name/-n NAME`, `--note FILE.md` |
 | `pulse join HOST[:PORT]` | `--name/-n NAME` (defaults to your OS username) |
 
 If the machines cannot reach each other, check that both are on the same Wi-Fi
@@ -211,11 +233,12 @@ machines.
 
 ## What Pulse does not do
 
-- **It does not save the shared state.** The page and the shell broker's output
-  replay exist in memory while the room is open and disappear when it ends.
-  Commands can still modify files in the shared Unix account, and the real
-  shell may write its own history file according to the account's shell
-  configuration.
+- **It does not save the shared state.** Unless the host opened a note with
+  `--note`, the page and the shell broker's output replay exist in memory while
+  the room is open and disappear when it ends. With `--note`, only that one
+  Markdown file is written back when the host quits. Commands can still modify
+  files in the shared Unix account, and the real shell may write its own
+  history file according to the account's shell configuration.
 - **It does not use an external service.** The page opens one TCP port on your
   LAN; the shell attaches to a local Unix socket, with SSH carrying any remote
   connection. Nothing calls the internet.
@@ -236,6 +259,8 @@ The source is small enough to read in one sitting:
   state. Messages are newline-delimited JSON. The veil simply withholds a
   writer's edits until it is released.
 - `src/pulse/render.py` — draws the page text and one cursor per participant.
+- `src/pulse/note.py` — reads the host's Markdown note and saves it back
+  atomically, preserving permissions and line endings.
 - `src/pulse/tui.py` — the full-screen Textual editor for the shared page.
 - `src/pulse/space.py` — the shared shell broker: starts one real shell on a
   pseudo-terminal, multiplexes keystrokes and output over a Unix socket,
@@ -263,7 +288,7 @@ python3 -m pytest -q
 ```
 
 The suite covers document convergence, real loopback client/server sync, veil
-behaviour, shared-shell PTY multiplexing, late-join replay, shared cwd/env/
-stdin, terminal sizes, duplicate names, `Ctrl+C` interrupts, shell exit status,
-background-job cleanup, rendering, CLI errors, and headless Textual app
-sessions for the shared page.
+behaviour, note seeding and atomic save, shared-shell PTY multiplexing,
+late-join replay, shared cwd/env/stdin, terminal sizes, duplicate names,
+`Ctrl+C` interrupts, shell exit status, background-job cleanup, rendering, CLI
+errors, and headless Textual app sessions for the shared page.

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.0
+
+- `pulse host --note FILE.md` opens a shared room seeded from one Markdown
+  note. Both writers see the note's name in the status line, but the guest
+  never receives its path or filesystem access.
+- When the host quits, the converged text is saved back to the note
+  atomically (same-directory temp file, `fsync`, `os.replace`), preserving
+  permissions, symlinks and line endings. An unchanged note is not rewritten,
+  and a failed save leaves the previous file intact. A missing note starts
+  empty and is created on exit only if something was written.
+- `Document.from_text` seeds the character tree with existing text.
+
 ## 0.3.0
 
 - The shared shell is now one real shell session, not a custom command screen.

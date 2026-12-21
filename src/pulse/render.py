@@ -54,6 +54,10 @@ def page_renderable(session: PulseSession) -> Text:
 def status_renderable(session: PulseSession, *, invite: str | None = None) -> Text:
     """Build the one-line status header, including the join command for a host."""
     status = Text()
+    if session.note_name:
+        status.append("note  ", style="dim")
+        status.append(session.note_name, style="bold")
+        status.append("   ·   ", style="dim")
     if invite:
         status.append("share  ", style="dim")
         status.append(invite, style="bold cyan")

@@ -33,6 +33,17 @@ class Document:
         self._clock = 0
 
     @classmethod
+    def from_text(cls, text: str) -> "Document":
+        """Build a document seeded with existing text, one node per character."""
+        document = cls()
+        previous: str | None = None
+        for ch in text:
+            node_id = document.next_id("seed")
+            document.apply_insert(node_id, previous, ch)
+            previous = node_id
+        return document
+
+    @classmethod
     def from_snapshot(cls, items: list[dict[str, object]]) -> "Document":
         """Rebuild a document from a server snapshot."""
         document = cls()

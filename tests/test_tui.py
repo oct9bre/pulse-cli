@@ -40,6 +40,17 @@ def test_cli_version_and_help() -> None:
     assert "join" in help_result.stdout
     assert "space" in help_result.stdout
 
+    host_help = subprocess.run(
+        [sys.executable, "-m", "pulse.cli", "host", "--help"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+        env=ENV,
+    )
+    assert host_help.returncode == 0
+    assert "--note" in host_help.stdout
+
 
 def test_cli_rejects_stdin_not_tty() -> None:
     result = subprocess.run(

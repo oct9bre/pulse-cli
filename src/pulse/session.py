@@ -77,8 +77,9 @@ async def read_message(
 class PulseServer:
     """TCP relay for one shared ephemeral document."""
 
-    def __init__(self) -> None:
-        self.document = Document()
+    def __init__(self, *, seed: str = "", note_name: str | None = None) -> None:
+        self.document = Document.from_text(seed) if seed else Document()
+        self.note_name = note_name
         self.participants: dict[str, Participant] = {}
         self._writers: dict[str, asyncio.StreamWriter] = {}
         self._server: asyncio.AbstractServer | None = None
@@ -174,6 +175,7 @@ class PulseServer:
                     "type": "snapshot",
                     "you": client_id,
                     "nodes": self.document.snapshot(),
+                    "note": self.note_name,
                     "participants": [
                         item.to_dict() for item in self.participants.values()
                     ],
@@ -307,6 +309,7 @@ class PulseSession:
         self.client_id = client_id or secrets.token_hex(4)
         self.document = Document()
         self.participants: dict[str, Participant] = {}
+        self.note_name: str | None = None
         self.cursor = 0
         self.veiled = False
         self.pending: list[dict[str, Any]] = []
@@ -414,6 +417,12 @@ class PulseSession:
                 else None,
                 veil=bool(item.get("veil", False)),
             )
+        raw_note = snapshot.get("note")
+        self.note_name = (
+            clean_name(raw_note, fallback="")
+            if isinstance(raw_note, str)
+            else None
+        ) or None
         if isinstance(snapshot.get("you"), str):
             self.client_id = snapshot["you"]
         self.cursor = len(self.document.visible())

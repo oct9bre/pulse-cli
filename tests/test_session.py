@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 
 import pytest
 
@@ -148,3 +149,94 @@ def test_clean_name_limits_and_fallbacks() -> None:
     assert clean_name("  Alice   B  ") == "Alice B"
     assert clean_name("   ") == "writer"
     assert len(clean_name("x" * 200)) == 60
+
+
+def test_seeded_server_snapshot_contains_note_and_name() -> None:
+    async def scenario() -> None:
+        server = PulseServer(seed="# Letter\n\nDear old friend", note_name="letter.md")
+        await server.start("127.0.0.1", 0)
+        guest = PulseSession("guest", client_id="guest")
+        try:
+            await guest.connect("127.0.0.1", server.port)
+            assert guest.document.text() == "# Letter\n\nDear old friend"
+            assert guest.note_name == "letter.md"
+        finally:
+            await guest.close()
+            await server.stop()
+
+    asyncio.run(scenario())
+
+
+def test_host_note_is_seeded_saved_and_never_exposes_a_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pulse import cli
+
+    note = tmp_path / "dear.md"
+    original = "# Dear Old Friend\n\nI keep starting this sentence.\n"
+    note.write_text(original, encoding="utf-8")
+
+    class GuestApp:
+        def __init__(self, session: PulseSession, *, invite: str | None = None) -> None:
+            self.session = session
+            self.invite = invite
+
+        async def run_async(self) -> None:
+            assert self.invite is not None
+            host_name, port = cli.parse_address(self.invite.rsplit(" ", 1)[-1])
+            guest = PulseSession("guest", client_id="guest")
+            await guest.connect(host_name, port)
+            try:
+                await _wait_for(lambda: guest.document.text() == original)
+                # The guest learns the note's display name, never its path.
+                assert guest.note_name == "dear.md"
+                assert str(tmp_path) not in str(guest.note_name)
+                guest.insert_text("\nand I think I mean it.\n")
+                await _wait_for(
+                    lambda: self.session.document.text()
+                    == original + "\nand I think I mean it.\n"
+                )
+            finally:
+                await guest.close()
+
+    monkeypatch.setattr(cli, "PulseApp", GuestApp)
+    asyncio.run(cli._run_host("127.0.0.1", 0, "host", note))
+    assert note.read_text(encoding="utf-8") == original + "\nand I think I mean it.\n"
+
+
+def test_host_note_unchanged_on_disk_when_nothing_was_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pulse import cli
+
+    note = tmp_path / "quiet.md"
+    note.write_text("same", encoding="utf-8")
+    saved: list[tuple[Path, str]] = []
+    monkeypatch.setattr(cli, "save_note", lambda path, text: saved.append((path, text)))
+
+    class IdleApp:
+        def __init__(self, session: PulseSession, *, invite: str | None = None) -> None:
+            pass
+
+        async def run_async(self) -> None:
+            return None
+
+    monkeypatch.setattr(cli, "PulseApp", IdleApp)
+    asyncio.run(cli._run_host("127.0.0.1", 0, "host", note))
+    assert saved == []
+
+
+def test_host_note_read_error_stops_before_opening_a_room(
+    tmp_path: Path,
+) -> None:
+    from pulse import cli
+    from pulse.note import NoteError
+
+    folder = tmp_path / "a-directory"
+    folder.mkdir()
+    try:
+        asyncio.run(cli._run_host("127.0.0.1", 0, "host", folder))
+    except NoteError as exc:
+        assert "cannot read note" in str(exc)
+    else:
+        raise AssertionError("a directory was accepted as a note")

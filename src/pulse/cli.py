@@ -12,11 +12,13 @@ import sys
 import termios
 import time
 import tty
+from pathlib import Path
 
 import typer
 from rich.console import Console
 
 from . import __version__
+from .note import NoteError, load_note, save_note
 from .session import PulseServer, PulseSession, clean_name
 from .space import SpaceClient, default_shell, default_socket_path
 from .tui import PulseApp
@@ -317,8 +319,17 @@ async def _run_space(socket_path: str, name: str) -> int:
         await client.close()
 
 
-async def _run_host(bind: str, port: int, name: str) -> None:
-    server = PulseServer()
+async def _run_host(
+    bind: str,
+    port: int,
+    name: str,
+    note: Path | None = None,
+) -> None:
+    original = load_note(note) if note is not None else ""
+    server = PulseServer(
+        seed=original,
+        note_name=note.name if note is not None else None,
+    )
     await server.start(bind, port)
     advertise = bind
     if bind in ("0.0.0.0", "::", ""):
@@ -331,8 +342,14 @@ async def _run_host(bind: str, port: int, name: str) -> None:
         app = PulseApp(session, invite=invite)
         await app.run_async()
     finally:
-        await session.close()
-        await server.stop()
+        try:
+            await session.close()
+        finally:
+            await server.stop()
+    if note is not None:
+        final = server.document.text()
+        if final != original:
+            save_note(note, final)
 
 
 async def _run_join(host: str, port: int, name: str) -> None:
@@ -387,11 +404,24 @@ def host(
         "-n",
         help="Name shown beside your cursor (defaults to your OS username).",
     ),
+    note: Path | None = typer.Option(
+        None,
+        "--note",
+        metavar="FILE.md",
+        help=(
+            "Open this Markdown note, and save it back atomically when you "
+            "quit. Only the host touches the file."
+        ),
+    ),
 ) -> None:
     """Open the page and print the command your partner runs to join."""
     _require_tty()
+    chosen_note = note.expanduser() if note is not None else None
     try:
-        asyncio.run(_run_host(bind, port, name or _default_name()))
+        asyncio.run(_run_host(bind, port, name or _default_name(), chosen_note))
+    except NoteError as exc:
+        error_console.print(f"pulse: error: {exc}", style="red")
+        raise typer.Exit(1) from None
     except OSError as exc:
         reason = exc.strerror or str(exc)
         error_console.print(
