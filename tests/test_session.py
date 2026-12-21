@@ -240,3 +240,51 @@ def test_host_note_read_error_stops_before_opening_a_room(
         assert "cannot read note" in str(exc)
     else:
         raise AssertionError("a directory was accepted as a note")
+
+def test_apply_text_diffs_the_whole_buffer_and_syncs() -> None:
+    async def scenario() -> None:
+        server, host, guest = await _connected_pair()
+        try:
+            host.apply_text("hello world", cursor=5)
+            await _wait_for(lambda: guest.document.text() == "hello world")
+            assert guest.document.text() == "hello world"
+            assert host.cursor == 5
+
+            host.apply_text("hello brave world", cursor=11)
+            await _wait_for(
+                lambda: guest.document.text() == "hello brave world"
+            )
+            assert guest.document.text() == "hello brave world"
+
+            host.apply_text("hello world", cursor=5)
+            await _wait_for(lambda: guest.document.text() == "hello world")
+            assert guest.document.text() == "hello world"
+            assert guest.document.text() == host.document.text()
+        finally:
+            await host.close()
+            await guest.close()
+            await server.stop()
+
+    asyncio.run(scenario())
+
+
+def test_apply_text_while_veiled_waits_until_reveal() -> None:
+    async def scenario() -> None:
+        server, host, guest = await _connected_pair()
+        try:
+            host.toggle_veil()
+            await _wait_for(lambda: guest.participants["host"].veil is True)
+            host.apply_text("private draft", cursor=13)
+            await asyncio.sleep(0.1)
+            assert guest.document.text() == ""
+            assert host.document.text() == "private draft"
+            host.toggle_veil()
+            await _wait_for(lambda: guest.document.text() == "private draft")
+            assert guest.document.text() == "private draft"
+        finally:
+            await host.close()
+            await guest.close()
+            await server.stop()
+
+    asyncio.run(scenario())
+

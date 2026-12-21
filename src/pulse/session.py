@@ -9,6 +9,7 @@ copy when it comes back.
 from __future__ import annotations
 
 import asyncio
+import difflib
 import json
 import secrets
 from dataclasses import dataclass
@@ -517,6 +518,66 @@ class PulseSession:
         anchor = self.document.anchor_at(self.cursor)
         self._record_local({"type": "delete", "target": target, "cursor": anchor})
         self._after_edit()
+
+    def apply_text(self, new_text: str, *, cursor: int | None = None) -> None:
+        """Make the local document match ``new_text`` and sync the difference.
+
+        Editors usually know the whole buffer after a keystroke rather than
+        which character changed. Diffing here keeps the wire protocol the
+        same (individual insert/delete messages) while letting any editor use
+        Pulse without duplicating the character-tree bookkeeping.
+        """
+        old_text = self.document.text()
+        if old_text == new_text:
+            if cursor is not None:
+                self.move_cursor(cursor)
+            return
+
+        matcher = difflib.SequenceMatcher(a=old_text, b=new_text, autojunk=False)
+        # Offsets refer to the old text; applying rightmost changes first keeps
+        # every earlier offset valid as the buffer grows or shrinks.
+        for tag, i1, i2, j1, j2 in reversed(matcher.get_opcodes()):
+            if tag == "equal":
+                continue
+            if tag in ("delete", "replace"):
+                for _ in range(i2 - i1):
+                    visible = self.document.visible()
+                    if i1 >= len(visible):
+                        break
+                    target = visible[i1][0]
+                    if not self.document.apply_delete(target):
+                        continue
+                    anchor = self.document.anchor_at(i1)
+                    self._record_local(
+                        {"type": "delete", "target": target, "cursor": anchor}
+                    )
+            if tag in ("insert", "replace"):
+                added = new_text[j1:j2]
+                anchor = self.document.anchor_at(i1)
+                for ch in added:
+                    node_id = self.document.next_id(self.client_id)
+                    self.document.apply_insert(node_id, anchor, ch)
+                    self._record_local(
+                        {
+                            "type": "insert",
+                            "id": node_id,
+                            "after": anchor,
+                            "ch": ch,
+                            "cursor": node_id,
+                        }
+                    )
+                    anchor = node_id
+
+        final_length = len(self.document.text())
+        if cursor is None:
+            self.cursor = final_length
+        else:
+            self.cursor = max(0, min(cursor, final_length))
+        self._after_edit()
+        if not self.veiled:
+            self._enqueue(
+                {"type": "cursor", "cursor": self.document.anchor_at(self.cursor)}
+            )
 
     def move_cursor(self, index: int) -> None:
         visible = self.document.visible()
