@@ -288,3 +288,15 @@ def test_apply_text_while_veiled_waits_until_reveal() -> None:
 
     asyncio.run(scenario())
 
+
+
+def test_stopping_the_host_ends_a_connected_guest() -> None:
+    async def scenario() -> None:
+        server, host, guest = await _connected_pair()
+        await host.close()
+        await server.stop()
+        await _wait_for(lambda: not guest.connected)
+        assert not guest.connected
+        await guest.close()
+
+    asyncio.run(scenario())

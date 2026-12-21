@@ -98,10 +98,13 @@ class PulseServer:
         return self.port
 
     async def stop(self) -> None:
-        if self._server is not None:
-            self._server.close()
-            await self._server.wait_closed()
-            self._server = None
+        server = self._server
+        self._server = None
+        if server is not None:
+            server.close()
+        # Close live connections before waiting: on recent Python versions
+        # wait_closed() waits for every handler, so waiting first would hang
+        # until the other writer chooses to leave.
         async with self._lock:
             writers = list(self._writers.values())
             self._writers.clear()
@@ -110,6 +113,11 @@ class PulseServer:
         for writer in writers:
             try:
                 await writer.wait_closed()
+            except Exception:
+                pass
+        if server is not None:
+            try:
+                await asyncio.wait_for(server.wait_closed(), timeout=2.0)
             except Exception:
                 pass
 
