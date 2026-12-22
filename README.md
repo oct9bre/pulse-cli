@@ -15,6 +15,14 @@ typing indicators, history, or notifications.
 
 Requires Python 3.11+.
 
+Pulse is installed automatically with [Ink](https://github.com/oct9bre/ink) so
+that Ink's `ink share` / `ink join` rooms work out of the box. To use Pulse on
+its own (shared page or shared shell):
+
+```bash
+pipx install git+https://github.com/oct9bre/pulse-cli.git
+```
+
 From a checkout:
 
 ```bash

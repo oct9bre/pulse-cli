@@ -26,6 +26,12 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]
 
+[project.urls]
+Homepage = "https://github.com/oct9bre/pulse-cli"
+Repository = "https://github.com/oct9bre/pulse-cli"
+Issues = "https://github.com/oct9bre/pulse-cli/issues"
+Changelog = "https://github.com/oct9bre/pulse-cli/blob/main/CHANGELOG.md"
+
 [project.scripts]
 pulse = "pulse.cli:app"
 
