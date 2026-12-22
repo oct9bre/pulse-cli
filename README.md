@@ -13,7 +13,7 @@ typing indicators, history, or notifications.
 
 ## Install
 
-Requires Python 3.11+.
+Requires Python 3.10+.
 
 Pulse is installed automatically with [Ink](https://github.com/oct9bre/ink) so
 that Ink's `ink share` / `ink join` rooms work out of the box. To use Pulse on
@@ -289,7 +289,20 @@ system permissions remain those of the shared Unix user.
 The original idea notes are in `VISION.md` and `DESIGN.md`; the shared Ink
 note and presence design is in `PRESENCE.md`.
 
+## Exit status
+
+`pulse` with no arguments prints usage and exits `0`. A command that cannot
+run (no interactive terminal, bad note, refused connection) exits `1`; a usage
+error (unknown option, bad argument, out-of-range port) exits `2`. Inside a
+shared page, `Ctrl+C` quits the room cleanly, so the process exits `0`; an
+interrupt outside the UI exits `130`.
+
 ## Tests
+
+```sh
+python3 -m pytest -q
+python3 -m ruff check src tests
+```
 
 ```sh
 python3 -m pytest -q

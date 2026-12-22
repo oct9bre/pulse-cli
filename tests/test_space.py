@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 import stat
-import tempfile
 from pathlib import Path
 
 import pytest
@@ -58,10 +58,8 @@ async def _finish(broker: SpaceBroker, task: asyncio.Task, *clients: SpaceClient
         await client.close()
     if not task.done():
         broker.request_stop()
-    try:
+    with contextlib.suppress(Exception):
         await asyncio.wait_for(task, timeout=6.0)
-    except Exception:
-        pass
 
 
 def _isolate_home(monkeypatch, tmp_path: Path) -> None:
@@ -290,9 +288,7 @@ def test_space_shell_exit_ends_room_with_background_job(
         except OSError:
             return False
         closing = text.rfind(")")
-        if closing != -1 and text[closing + 2 : closing + 3] == "Z":
-            return False
-        return True
+        return not (closing != -1 and text[closing + 2 : closing + 3] == "Z")
 
     async def scenario() -> None:
         broker, task, path = await _start_room(tmp_path)

@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import contextlib
 import errno
 import fcntl
 import os
@@ -22,9 +23,10 @@ import stat
 import struct
 import tempfile
 import termios
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from .session import (
     ProtocolError,
@@ -210,12 +212,14 @@ class SpaceBroker:
                 self._server.close()
                 try:
                     await self._server.wait_closed()
-                except Exception:
+                except (OSError, RuntimeError):
                     pass
                 self._server = None
             self._release_lock(remove_file=True)
             if isinstance(exc, OSError):
-                raise RuntimeError(f"cannot open broker socket: {exc}") from None
+                raise RuntimeError(  # noqa: TRY004 - an OS failure, not a type error
+                    f"cannot open broker socket: {exc}"
+                ) from None
             raise
         finally:
             os.umask(old_umask)
@@ -304,7 +308,7 @@ class SpaceBroker:
             server.close()
             try:
                 await server.wait_closed()
-            except Exception:
+            except (OSError, RuntimeError):
                 pass
         await self._terminate_shell()
         peers = list(self.peers.values())
@@ -312,19 +316,19 @@ class SpaceBroker:
         for peer in peers:
             try:
                 await asyncio.wait_for(peer.writer.drain(), timeout=0.2)
-            except Exception:
+            except (OSError, RuntimeError, TimeoutError):
                 pass
         for peer in peers:
             peer.closed = True
         for peer in peers:
             try:
                 peer.writer.close()
-            except Exception:
+            except (OSError, RuntimeError):
                 pass
         for peer in peers:
             try:
                 await asyncio.wait_for(peer.writer.wait_closed(), timeout=0.2)
-            except Exception:
+            except (OSError, RuntimeError, TimeoutError):
                 pass
         try:
             self.socket_path.unlink()
@@ -412,7 +416,7 @@ class SpaceBroker:
                         pass
                 os.chdir(cwd)
                 os.execvpe(shell, [shell], env)
-            except BaseException as exc:
+            except BaseException as exc:  # noqa: BLE001 - report any failure, then exit 127
                 try:
                     message = f"pulse: cannot start shell: {exc}\n"
                     os.write(2, message.encode("utf-8", "replace"))
@@ -455,12 +459,12 @@ class SpaceBroker:
         if loop is not None:
             try:
                 loop.remove_reader(fd)
-            except Exception:
+            except (RuntimeError, ValueError, OSError):
                 pass
             if self._master_write_registered:
                 try:
                     loop.remove_writer(fd)
-                except Exception:
+                except (RuntimeError, ValueError, OSError):
                     pass
         self._master_write_registered = False
         try:
@@ -674,7 +678,7 @@ class SpaceBroker:
                     try:
                         loop.add_writer(fd, self._flush_input)
                         self._master_write_registered = True
-                    except Exception:
+                    except (RuntimeError, OSError):
                         self._input_buffer.clear()
                 return
             except OSError:
@@ -687,7 +691,7 @@ class SpaceBroker:
         if self._master_write_registered and loop is not None:
             try:
                 loop.remove_writer(fd)
-            except Exception:
+            except (RuntimeError, ValueError, OSError):
                 pass
             self._master_write_registered = False
 
@@ -749,7 +753,7 @@ class SpaceBroker:
         self.peers.pop(peer.peer_id, None)
         try:
             peer.writer.close()
-        except Exception:
+        except (OSError, RuntimeError):
             pass
         if not self._stopping:
             self._update_winsize()
@@ -768,7 +772,7 @@ class SpaceBroker:
         try:
             writer.write(encode_message(message))
             await asyncio.wait_for(writer.drain(), timeout=1.0)
-        except Exception:
+        except (OSError, RuntimeError, TimeoutError):
             pass
 
     async def _handle_client(
@@ -781,7 +785,7 @@ class SpaceBroker:
                     read_message(reader, max_bytes=SPACE_MAX_MESSAGE_BYTES),
                     timeout=10.0,
                 )
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 await self._send_handshake(
                     writer, {"type": "error", "message": "timed out waiting for join"}
                 )
@@ -860,7 +864,7 @@ class SpaceBroker:
             try:
                 writer.close()
                 await writer.wait_closed()
-            except Exception:
+            except (OSError, RuntimeError):
                 pass
 
     def _apply_message(self, peer: _Peer, message: dict[str, Any]) -> None:
@@ -911,10 +915,8 @@ class SpaceClient:
         if callback is not None and self._pending_output:
             data = bytes(self._pending_output)
             self._pending_output.clear()
-            try:
+            with contextlib.suppress(Exception):
                 callback(data)
-            except Exception:
-                pass
 
     def _deliver_output(self, data: bytes) -> None:
         if not data:
@@ -927,10 +929,8 @@ class SpaceClient:
                 del self._pending_output[: min(excess, len(self._pending_output))]
             self._pending_output.extend(data)
             return
-        try:
+        with contextlib.suppress(Exception):
             callback(data)
-        except Exception:
-            pass
 
     async def connect(
         self,
@@ -953,7 +953,7 @@ class SpaceClient:
                 ),
                 timeout=timeout,
             )
-        except asyncio.TimeoutError:
+        except TimeoutError:
             raise ConnectionError("timed out connecting to shared shell broker") from None
         self._reader = reader
         self._writer = writer
@@ -998,11 +998,11 @@ class SpaceClient:
         if writer is not None:
             try:
                 writer.close()
-            except Exception:
+            except (OSError, RuntimeError):
                 pass
             try:
                 await writer.wait_closed()
-            except Exception:
+            except (OSError, RuntimeError):
                 pass
 
     def _finish_closed(self) -> None:
@@ -1059,12 +1059,9 @@ class SpaceClient:
         except (ConnectionError, OSError, RuntimeError):
             return False
         transport = writer.transport
-        if (
-            transport is not None
-            and transport.get_write_buffer_size() > MAX_CLIENT_WRITE_BUFFER_BYTES
-        ):
-            return False
-        return True
+        return transport is None or (
+            transport.get_write_buffer_size() <= MAX_CLIENT_WRITE_BUFFER_BYTES
+        )
 
     def send_input(self, data: bytes) -> None:
         if not data or not self.connected:

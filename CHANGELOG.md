@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.1
+
+- Requires Python 3.10+ instead of 3.11+, matching Ink so a single
+  environment can install both.
+- `pulse` with no arguments prints help to stdout and exits `0`, like `ink`.
+- Clean lint pass (`ruff check src tests`): narrowed best-effort exception
+  handlers to the failures they actually expect, replaced `asyncio.TimeoutError`
+  aliases with `TimeoutError`, and gave Typer's default options a proper
+  immutable-call exception in the project config.
+- Declared `ruff` as a development dependency and added the shared ruff
+  configuration, so the lint gate is reproducible.
+
 ## 0.4.0
 
 - `pulse host --note FILE.md` opens a shared room seeded from one Markdown

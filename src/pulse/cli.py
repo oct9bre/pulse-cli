@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import getpass
 import os
 import signal
@@ -37,7 +38,7 @@ def _version_callback(value: bool) -> None:
 def _default_name() -> str:
     try:
         name = getpass.getuser()
-    except Exception:
+    except (KeyError, OSError, ImportError):
         name = "writer"
     return name or "writer"
 
@@ -262,7 +263,7 @@ async def _pump_terminal(client: SpaceClient) -> int:
             termios.tcsetattr(stdin_fd, termios.TCSADRAIN, old_attrs)
         except (OSError, termios.error):
             pass
-        try:
+        with contextlib.suppress(OSError):
             if message is None:
                 _write_all(stdout_fd, TERMINAL_RESTORE)
             else:
@@ -270,8 +271,6 @@ async def _pump_terminal(client: SpaceClient) -> int:
                     stdout_fd,
                     TERMINAL_RESTORE + b"\r\n" + message.encode("utf-8", "replace"),
                 )
-        except Exception:
-            pass
     return exit_code
 
 
@@ -309,7 +308,7 @@ async def _run_space(socket_path: str, name: str) -> int:
             if time.monotonic() >= deadline:
                 raise
             await asyncio.sleep(0.08)
-        except (OSError, asyncio.TimeoutError):
+        except (OSError, TimeoutError):
             if time.monotonic() >= deadline:
                 raise
             await asyncio.sleep(0.08)
@@ -365,13 +364,13 @@ async def _run_join(host: str, port: int, name: str) -> None:
 app = typer.Typer(
     add_completion=False,
     context_settings=HELP,
-    no_args_is_help=True,
     help="Share a terminal page or one real shell with another person.",
 )
 
 
-@app.callback()
+@app.callback(invoke_without_command=True)
 def root(
+    ctx: typer.Context,
     version: bool = typer.Option(
         False,
         "--version",
@@ -381,6 +380,8 @@ def root(
     ),
 ) -> None:
     """Pulse: an ephemeral shared page or shared shell for two people."""
+    if ctx.invoked_subcommand is None:
+        typer.echo(ctx.get_help())
 
 
 @app.command(context_settings=HELP)
@@ -453,7 +454,7 @@ def join(
     _require_tty()
     try:
         asyncio.run(_run_join(host_name, port, name or _default_name()))
-    except (OSError, asyncio.TimeoutError, ConnectionError) as exc:
+    except (OSError, TimeoutError, ConnectionError) as exc:
         reason = exc.strerror if isinstance(exc, OSError) and exc.strerror else str(exc)
         error_console.print(
             f"pulse: error: cannot reach {host_name}:{port}: {reason}",
@@ -496,7 +497,7 @@ def space(
             style="red",
         )
         raise typer.Exit(1) from None
-    except (OSError, asyncio.TimeoutError) as exc:
+    except (TimeoutError, OSError) as exc:
         reason = exc.strerror if isinstance(exc, OSError) and exc.strerror else str(exc)
         error_console.print(
             f"pulse: error: cannot open shared shell space: {reason}",

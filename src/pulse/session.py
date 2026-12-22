@@ -9,11 +9,13 @@ copy when it comes back.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import difflib
 import json
 import secrets
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any
 
 from .document import Document, DocumentError
 
@@ -113,12 +115,12 @@ class PulseServer:
         for writer in writers:
             try:
                 await writer.wait_closed()
-            except Exception:
+            except (OSError, RuntimeError):
                 pass
         if server is not None:
             try:
                 await asyncio.wait_for(server.wait_closed(), timeout=2.0)
-            except Exception:
+            except (OSError, RuntimeError, TimeoutError):
                 pass
 
     async def _send(self, writer: asyncio.StreamWriter, message: dict[str, Any]) -> bool:
@@ -218,7 +220,7 @@ class PulseServer:
             writer.close()
             try:
                 await writer.wait_closed()
-            except Exception:
+            except (OSError, RuntimeError):
                 pass
 
     async def _apply_message(self, client_id: str, message: dict[str, Any]) -> None:
@@ -349,14 +351,14 @@ class PulseSession:
             writer.close()
             try:
                 await writer.wait_closed()
-            except Exception:
+            except (OSError, RuntimeError):
                 pass
             raise
         if snapshot is None or snapshot.get("type") != "snapshot":
             writer.close()
             try:
                 await writer.wait_closed()
-            except Exception:
+            except (OSError, RuntimeError):
                 pass
             message = (
                 snapshot.get("message")
@@ -391,7 +393,7 @@ class PulseSession:
             self._writer.close()
             try:
                 await self._writer.wait_closed()
-            except Exception:
+            except (OSError, RuntimeError):
                 pass
             self._writer = None
         self._reader = None
@@ -401,10 +403,8 @@ class PulseSession:
     def _notify(self) -> None:
         callback = self.on_change
         if callback is not None:
-            try:
+            with contextlib.suppress(Exception):
                 callback()
-            except Exception:
-                pass
 
     def _apply_snapshot(self, snapshot: dict[str, Any]) -> None:
         raw_nodes = snapshot.get("nodes", [])
@@ -734,9 +734,12 @@ class PulseSession:
                 ),
                 None,
             )
-            if self.document.apply_delete(target):
-                if position is not None and position < self.cursor:
-                    self.cursor -= 1
+            if (
+                self.document.apply_delete(target)
+                and position is not None
+                and position < self.cursor
+            ):
+                self.cursor -= 1
             self._update_participant(
                 message.get("actor"), cursor=message.get("cursor")
             )

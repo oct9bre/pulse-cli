@@ -51,6 +51,18 @@ def test_cli_version_and_help() -> None:
     assert host_help.returncode == 0
     assert "--note" in host_help.stdout
 
+    no_args = subprocess.run(
+        [sys.executable, "-m", "pulse.cli"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+        env=ENV,
+    )
+    assert no_args.returncode == 0
+    assert "host" in no_args.stdout
+    assert no_args.stderr == ""
+
 
 def test_cli_rejects_stdin_not_tty() -> None:
     result = subprocess.run(
@@ -113,5 +125,21 @@ def test_tui_typing_and_veil_in_headless_pilot() -> None:
             assert session.veiled is True
             await pilot.press("f2")
             assert session.veiled is False
+
+    asyncio.run(scenario())
+
+
+def test_tui_ctrl_c_quits_cleanly() -> None:
+    import asyncio
+
+    from pulse.session import PulseSession
+
+    async def scenario() -> None:
+        session = PulseSession("host", client_id="host")
+        app = PulseApp(session)
+        async with app.run_test() as pilot:
+            await pilot.press("ctrl+c")
+            await pilot.pause()
+            assert not app.is_running
 
     asyncio.run(scenario())

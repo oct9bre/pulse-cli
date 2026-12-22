@@ -33,7 +33,7 @@ class Document:
         self._clock = 0
 
     @classmethod
-    def from_text(cls, text: str) -> "Document":
+    def from_text(cls, text: str) -> Document:
         """Build a document seeded with existing text, one node per character."""
         document = cls()
         previous: str | None = None
@@ -44,7 +44,7 @@ class Document:
         return document
 
     @classmethod
-    def from_snapshot(cls, items: list[dict[str, object]]) -> "Document":
+    def from_snapshot(cls, items: list[dict[str, object]]) -> Document:
         """Rebuild a document from a server snapshot."""
         document = cls()
         # A child's id is always newer than its parent's id, so sorting by id
@@ -119,8 +119,7 @@ class Document:
             node_id = stack.pop()
             result.append(node_id)
             children = self._children.get(node_id, [])
-            for child in reversed(children):
-                stack.append(child)
+            stack.extend(reversed(children))
         return result
 
     def visible(self) -> list[tuple[str, str]]:

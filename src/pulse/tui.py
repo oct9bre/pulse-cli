@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import ClassVar
+
 from textual import events
 from textual.app import App, ComposeResult
 from textual.binding import Binding
@@ -41,7 +43,7 @@ class PulseApp(App[None]):
     }
     """
 
-    BINDINGS = [
+    BINDINGS: ClassVar[list[Binding]] = [
         Binding("ctrl+q", "quit_app", "Quit", show=False),
         Binding("ctrl+c", "quit_app", "Quit", show=False),
         Binding("f2", "toggle_veil", "Veil", show=False),
@@ -83,9 +85,9 @@ class PulseApp(App[None]):
             self.query_one("#page", Static).update(page_renderable(self.session))
             self.query_one("#footer", Static).update(footer_text())
             self.query_one("#page-scroll", VerticalScroll).scroll_end(animate=False)
-        except Exception:
+        except Exception:  # noqa: BLE001
             # A redraw during teardown must never take the session down.
-            pass
+            return
 
     def action_quit_app(self) -> None:
         self.exit()
